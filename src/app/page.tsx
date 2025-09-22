@@ -1,18 +1,22 @@
 import { getOrganizations } from "@/actions/get_orgs";
+import {
+	dehydrate,
+	HydrationBoundary,
+	QueryClient,
+} from "@tanstack/react-query";
+import IndexClient from "./client";
 
 export default async function Home() {
-  const orgs = await getOrganizations();
+	const queryClient = new QueryClient();
 
-  return (
-    <div className="p-8">
-      <ul>
-        {orgs.map((item) => (
-          <li className="p-4" key={item.ORGANIZATION_ID}>
-            <p>ORG ID: {item.ORGANIZATION_ID}</p>
-            <p>NAME: {item.NAME}</p>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
+	await queryClient.prefetchQuery({
+		queryKey: ["organizations"],
+		queryFn: getOrganizations,
+	});
+
+	return (
+		<HydrationBoundary state={dehydrate(queryClient)}>
+			<IndexClient />
+		</HydrationBoundary>
+	);
 }
