@@ -1,23 +1,29 @@
 "use server";
 
+import { K8sCluster } from "@/app/types/k8s";
 import { getOrgIDSnowflake } from "@/utils/organization";
 import { snowflakeClient } from "@/utils/snowflake";
-
-export type K8sCluster = {
-	CLUSTER_NAME: string;
-	NUM_NODES: number;
-};
 
 export async function getClusters(): Promise<K8sCluster[]> {
 	console.log("FETCHING");
 	const query = `
         SELECT
-            cluster_name
-            , count(distinct node_name, cloud_account_id) as num_nodes
-        FROM cz_prometheus_external."${getOrgIDSnowflake()}_NODE_HISTORY"
-        GROUP BY cluster_name;
+            cloud_account_id
+            , cluster_name
+            , cloud_region as region
+            , count(*) as node_count
+        FROM ALFA_BILLING.CZ_PROMETHEUS_EXTERNAL."${getOrgIDSnowflake()}_NODE_HISTORY"
+        GROUP BY cloud_account_id, cluster_name, region
     `;
 
-	const res: K8sCluster[] = await snowflakeClient.executeQuery(query);
-	return res;
+	const res = await snowflakeClient.executeQuery(query);
+	const clusters = res as K8sCluster[];
+
+	// sort based on cloud account id
+	clusters.sort((a, b) =>
+		a.CLOUD_ACCOUNT_ID.localeCompare(b.CLOUD_ACCOUNT_ID, undefined, {
+			sensitivity: "base",
+		})
+	);
+	return clusters;
 }
