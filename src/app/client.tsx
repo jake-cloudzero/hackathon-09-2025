@@ -1,12 +1,12 @@
 "use client";
 
-import { getOrganizations } from "@/actions/get_orgs";
+import { getClusters, K8sCluster } from "@/actions/getClusters";
 import { useQuery } from "@tanstack/react-query";
 
 export default function IndexClient() {
 	const response = useQuery({
-		queryKey: ["organizations"],
-		queryFn: getOrganizations,
+		queryKey: ["clusters"],
+		queryFn: getClusters,
 	});
 
 	if (response.isLoading || response.isFetching) {
@@ -19,15 +19,22 @@ export default function IndexClient() {
 		);
 	}
 
-	const orgs = response.data as any[];
+	if (response.data === undefined) {
+		return (
+			<div className="">There was an unknown issue fetching the data</div>
+		);
+	}
+
+	const clusters: K8sCluster[] = response.data;
 
 	return (
 		<div className="p-8">
 			<ul>
-				{orgs.map((item) => (
-					<li className="p-4" key={item.ORGANIZATION_ID}>
-						<p>ORG ID: {item.ORGANIZATION_ID}</p>
-						<p>NAME: {item.NAME}</p>
+				{clusters.map((item) => (
+					<li className="p-4" key={item.CLUSTER_NAME}>
+						<span>
+							{item.CLUSTER_NAME}: {item.NUM_NODES}
+						</span>
 					</li>
 				))}
 			</ul>

@@ -1,6 +1,6 @@
-// In Next.js, this file would be called: app/providers.tsx
 "use client";
 
+import { createAsyncStoragePersister } from "@tanstack/query-async-storage-persister";
 // Since QueryClientProvider relies on useContext under the hood, we have to put 'use client' on top
 import {
 	isServer,
@@ -8,6 +8,7 @@ import {
 	QueryClientProvider,
 } from "@tanstack/react-query";
 import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
+import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
 
 function makeQueryClient() {
 	return new QueryClient({
@@ -15,13 +16,21 @@ function makeQueryClient() {
 			queries: {
 				// With SSR, we usually want to set some default staleTime
 				// above 0 to avoid refetching immediately on the client
-				staleTime: 60 * 1000,
+				staleTime: 5 * 60 * 1000, // 5 minutes
 			},
 		},
 	});
 }
 
 let browserQueryClient: QueryClient | undefined = undefined;
+
+let persister: ReturnType<typeof createAsyncStoragePersister> | undefined;
+
+if (typeof window !== "undefined") {
+	persister = createAsyncStoragePersister({
+		storage: window.localStorage,
+	});
+}
 
 function getQueryClient() {
 	if (isServer) {
@@ -45,9 +54,12 @@ export default function Providers({ children }: { children: React.ReactNode }) {
 	const queryClient = getQueryClient();
 
 	return (
-		<QueryClientProvider client={queryClient}>
+		<PersistQueryClientProvider
+			client={queryClient}
+			persistOptions={{ persister: persister! }}
+		>
 			{children}
 			<ReactQueryDevtools initialIsOpen={false} />
-		</QueryClientProvider>
+		</PersistQueryClientProvider>
 	);
 }
