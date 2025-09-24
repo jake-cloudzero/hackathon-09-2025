@@ -697,6 +697,7 @@ export default function K8sHierarchyGrid({ clusters }: K8sHierarchyGridProps) {
 	// Abbreviated render functions for in-cell display (minimal info)
 	// Only show text if there are 20 or fewer items
 	const showText = currentData.length <= 20;
+	const showSmall = currentData.length <= 200;
 
 	const renderClusterAbbrev = (cluster: K8sCluster) =>
 		showText ? (
@@ -711,6 +712,10 @@ export default function K8sHierarchyGrid({ clusters }: K8sHierarchyGridProps) {
 				{cluster.CLUSTER_NAME}
 				<br />
 				Nodes: {cluster.NODE_COUNT}
+			</div>
+		) : showSmall ? (
+			<div className="text-white text-[10px] text-center font-bold">
+				{cluster.NODE_COUNT}
 			</div>
 		) : null;
 
@@ -727,6 +732,10 @@ export default function K8sHierarchyGrid({ clusters }: K8sHierarchyGridProps) {
 				{node.NODE_NAME.split("-").slice(-2).join("-")}
 				<br />
 				Pods: {node.POD_COUNT}
+			</div>
+		) : showSmall ? (
+			<div className="text-white text-[10px] text-center font-bold">
+				{node.POD_COUNT}
 			</div>
 		) : null;
 

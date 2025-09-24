@@ -21,8 +21,16 @@ export async function getOrganizations(): Promise<Organization[]> {
 	const unionParts = tableNames.map((tbl) => {
 		// build the org id from the table name
 		const orgId = snowflakeOrgIDToNormal(tbl.split("_NODE_HISTORY")[0]);
-		return `SELECT '${orgId}' AS organization_id, cloud_local_id, cluster_name, cloud_region as region FROM ${process
-			.env.SNOWFLAKE_DATABASE!}.CZ_PROMETHEUS_EXTERNAL."${tbl}"`;
+		return `
+			SELECT
+				'${orgId}' AS organization_id
+				, cloud_local_id
+				, cluster_name
+				, cloud_region as region
+			FROM ${process.env.SNOWFLAKE_DATABASE!}.CZ_PROMETHEUS_EXTERNAL."${tbl}"
+			WHERE 1=1
+				AND min_usage_date >= '2025-09-01 00:00:00'::TIMESTAMP_TZ
+		`;
 	});
 
 	const unionSQL = unionParts.join("\nUNION ALL\n");

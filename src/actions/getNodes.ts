@@ -33,6 +33,8 @@ export async function getNodes(
             AND nh.cloud_account_id = '${cluster.CLOUD_ACCOUNT_ID}'
             AND nh.cluster_name = '${cluster.CLUSTER_NAME}'
             AND nh.cloud_region = '${cluster.REGION}'
+            AND nh.min_usage_date >= '2025-09-01 00:00:00'::TIMESTAMP_TZ
+            AND ph.min_usage_date >= '2025-09-01 00:00:00'::TIMESTAMP_TZ
         GROUP BY
             nh.cloud_account_id
             , nh.cluster_name

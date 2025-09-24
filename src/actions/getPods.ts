@@ -22,6 +22,7 @@ export async function getPods(orgID: string, node: K8sNode): Promise<K8sPod[]> {
             AND cloud_account_id = '${node.CLOUD_ACCOUNT_ID}'
             AND cluster_name = '${node.CLUSTER_NAME}'
             AND node_name = '${node.NODE_NAME}'
+            AND min_usage_date >= '2025-09-01 00:00:00'::TIMESTAMP_TZ
     `;
 
 	const res = await snowflakeClient.executeQuery(query);

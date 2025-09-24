@@ -16,6 +16,8 @@ export async function getClusters(orgID: string): Promise<K8sCluster[]> {
             , count(*) as node_count
         FROM ${process.env
 			.SNOWFLAKE_DATABASE!}.CZ_PROMETHEUS_EXTERNAL."${snowflakeOrgID}_NODE_HISTORY"
+        WHERE 1=1
+            AND min_usage_date >= '2025-09-01 00:00:00'::TIMESTAMP_TZ
         GROUP BY cloud_account_id, cluster_name, region, cloud_provider
     `;
 
