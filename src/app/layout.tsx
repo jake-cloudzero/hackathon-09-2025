@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import Providers from "@/components/providers";
+import CloudZeroLogo from "@/components/cz";
 
 const geistSans = Geist({
 	variable: "--font-geist-sans",
@@ -24,11 +25,23 @@ export default function RootLayout({
 	children: React.ReactNode;
 }>) {
 	return (
-		<html lang="en">
+		<html lang="en" className="bg-background">
 			<body
 				className={`${geistSans.variable} ${geistMono.variable} antialiased`}
 			>
-				<Providers>{children}</Providers>
+				<Providers>
+					<header className="bg-foreground w-screen p-4">
+						<div className="max-w-[1200px] mx-auto">
+							<div className="flex items-center justify-center space-x-4 w-fit">
+								<CloudZeroLogo />
+								<h1 className="text-[#e4dcca] text-[18px] font-semibold leading-[20px]">
+									CloudZero - K8s Explorer
+								</h1>
+							</div>
+						</div>
+					</header>
+					{children}
+				</Providers>
 			</body>
 		</html>
 	);

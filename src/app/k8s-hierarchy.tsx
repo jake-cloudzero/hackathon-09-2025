@@ -19,6 +19,8 @@ import {
 import { getNodes } from "@/actions/getNodes";
 import { getQueryClient } from "@/components/providers";
 import { getPods } from "@/actions/getPods";
+import { Button } from "@/components/ui/button";
+import CloudZeroLogo from "@/components/cz";
 
 type NavigationLevel = "clusters" | "nodes" | "pods";
 
@@ -44,55 +46,103 @@ interface Point {
 	y: number;
 }
 
-// Generate a consistent color from a string (cloud account ID)
+// Predefined color palette
+const COLOR_PALETTE = [
+	"#3795be",
+	"#73d5aa",
+	"#8069c7",
+	"#f3b700",
+	"#c2477b",
+	"#ff8777",
+	"#e42b01",
+	"#6fcfdc",
+	"#dd93ff",
+	"#84db7a",
+];
+
+// Helper function to adjust color brightness
+const adjustColorBrightness = (hexColor: string, factor: number): string => {
+	// Convert hex to RGB
+	const hex = hexColor.replace("#", "");
+	const r = parseInt(hex.substring(0, 2), 16);
+	const g = parseInt(hex.substring(2, 4), 16);
+	const b = parseInt(hex.substring(4, 6), 16);
+
+	// Adjust brightness
+	const newR = Math.min(255, Math.max(0, Math.round(r + (255 - r) * factor)));
+	const newG = Math.min(255, Math.max(0, Math.round(g + (255 - g) * factor)));
+	const newB = Math.min(255, Math.max(0, Math.round(b + (255 - b) * factor)));
+
+	// Convert back to hex
+	const toHex = (n: number) => n.toString(16).padStart(2, "0");
+	return `#${toHex(newR)}${toHex(newG)}${toHex(newB)}`;
+};
+
+// Create a color mapping function that uses colors sequentially
+const createColorMapper = () => {
+	const colorMapping = new Map<string, string>();
+	let nextColorIndex = 0;
+	let currentRound = 0; // Track which round of the palette we're on
+
+	return (id: string | null | undefined): string => {
+		// Handle null/undefined/empty string
+		if (!id) {
+			return "#6B7280"; // Default gray color for invalid inputs
+		}
+
+		// Check if we already have a color for this ID
+		if (colorMapping.has(id)) {
+			return colorMapping.get(id)!;
+		}
+
+		// Calculate which color and variation to use
+		const baseColorIndex = nextColorIndex % COLOR_PALETTE.length;
+		const baseColor = COLOR_PALETTE[baseColorIndex];
+
+		// Apply variation based on which round we're on
+		let finalColor = baseColor;
+		if (currentRound > 0) {
+			// Apply brightness variations for subsequent rounds
+			const variationFactors = [0.2, -0.15, 0.35, -0.25, 0.45, -0.35];
+			const factorIndex = (currentRound - 1) % variationFactors.length;
+			const factor = variationFactors[factorIndex];
+			finalColor = adjustColorBrightness(baseColor, factor);
+		}
+
+		// Store the mapping
+		colorMapping.set(id, finalColor);
+
+		// Move to the next color
+		nextColorIndex++;
+
+		// If we've used all colors in the palette, move to the next round
+		if (nextColorIndex % COLOR_PALETTE.length === 0) {
+			currentRound++;
+		}
+
+		return finalColor;
+	};
+};
+
+// Generate a consistent color from a string using the predefined palette
 const generateColorFromId = (id: string | null | undefined): string => {
-	// Handle null/undefined/empty string
+	// For backwards compatibility, just use simple hash-based selection
+	// The actual unique color assignment happens at the component level
 	if (!id) {
-		return "#6B7280"; // Default gray color for invalid inputs
+		return "#6B7280";
 	}
 
-	// Simple hash function to convert string to number
 	let hash = 0;
 	for (let i = 0; i < id.length; i++) {
 		const char = id.charCodeAt(i);
 		hash = (hash << 5) - hash + char;
-		hash = hash & hash; // Convert to 32-bit integer
+		hash = hash & hash;
 	}
 
-	// Convert hash to positive number
 	const positiveHash = Math.abs(hash);
+	const colorIndex = positiveHash % COLOR_PALETTE.length;
 
-	// Generate HSL color with good saturation and lightness for visibility
-	// Use golden angle approximation for better color distribution
-	const hue = (positiveHash * 137.508) % 360; // Golden angle for better distribution
-	const saturation = 65 + (positiveHash % 20); // 65-85% saturation
-	const lightness = 45 + (positiveHash % 15); // 45-60% lightness
-
-	// Convert HSL to hex
-	const hslToHex = (h: number, s: number, l: number): string => {
-		l /= 100;
-		const a = (s * Math.min(l, 1 - l)) / 100;
-		const f = (n: number) => {
-			const k = (n + h / 30) % 12;
-			const color = l - a * Math.max(Math.min(k - 3, 9 - k, 1), -1);
-			return Math.round(255 * color)
-				.toString(16)
-				.padStart(2, "0");
-		};
-		return `#${f(0)}${f(8)}${f(4)}`;
-	};
-
-	return hslToHex(hue, saturation, lightness);
-};
-
-const getNodeColor = (node: K8sNode, field: keyof K8sNode): string => {
-	// Generate consistent colors based on selected field
-	return generateColorFromId(String(node[field]));
-};
-
-const getPodColor = (pod: K8sPod, field: keyof K8sPod): string => {
-	// Generate consistent colors based on selected field
-	return generateColorFromId(String(pod[field]));
+	return COLOR_PALETTE[colorIndex];
 };
 
 async function fetchNodes(cluster: K8sCluster): Promise<K8sNode[]> {
@@ -247,8 +297,8 @@ function AnimatedHexagon<T>({
 						: "none",
 				}}
 			/>
-			{/* Show abbreviated content in cell if provided and not loading */}
-			{!isLoading && renderContent && (
+			{/* Show abbreviated content in cell if provided */}
+			{renderContent && (
 				<foreignObject
 					x={-size * 0.8}
 					y={-size * 0.3}
@@ -277,7 +327,10 @@ function AnimatedHexagon<T>({
 		return (
 			<HoverCard openDelay={200} closeDelay={100}>
 				<HoverCardTrigger asChild>{hexagonElement}</HoverCardTrigger>
-				<HoverCardContent className="w-80" sideOffset={10}>
+				<HoverCardContent
+					className="w-80 rounded-[0px]"
+					sideOffset={10}
+				>
 					{hoverContent(data)}
 				</HoverCardContent>
 			</HoverCard>
@@ -303,8 +356,17 @@ export default function K8sHierarchyGrid({ clusters }: K8sHierarchyGridProps) {
 		useState<Point | null>(null);
 	const [animationPhase, setAnimationPhase] =
 		useState<AnimationPhase>("idle");
+	const [previousAnimationPhase, setPreviousAnimationPhase] =
+		useState<AnimationPhase>("idle");
 	const [loadingHexId, setLoadingHexId] = useState<string | null>(null);
 	const [searchQuery, setSearchQuery] = useState<string>("");
+	const [searchHistory, setSearchHistory] = useState<
+		Record<NavigationLevel, string>
+	>({
+		clusters: "",
+		nodes: "",
+		pods: "",
+	});
 	const [colorGrouping, setColorGrouping] = useState<{
 		clusters: keyof K8sCluster;
 		nodes: keyof K8sNode;
@@ -314,20 +376,6 @@ export default function K8sHierarchyGrid({ clusters }: K8sHierarchyGridProps) {
 		nodes: "INSTANCE_TYPE",
 		pods: "NAMESPACE",
 	});
-
-	// Create dynamic color mapping for cloud accounts using seeded colors
-	const accountColorMap = useMemo(() => {
-		const uniqueAccounts = [
-			...new Set(clusters.map((c) => c.CLOUD_ACCOUNT_ID)),
-		];
-		const colorMap: Record<string, string> = {};
-
-		uniqueAccounts.forEach((accountId) => {
-			colorMap[accountId] = generateColorFromId(accountId);
-		});
-
-		return colorMap;
-	}, [clusters]);
 
 	// Configuration constants
 	const SPACING = 1.05;
@@ -379,6 +427,52 @@ export default function K8sHierarchyGrid({ clusters }: K8sHierarchyGridProps) {
 		return data;
 	}, [navState.level, clusters, navState.nodes, navState.pods, searchQuery]);
 
+	// Create color mapper for the current view to ensure unique colors
+	const colorMapper = useMemo(() => {
+		// First, count occurrences of each unique value
+		const valueCounts = new Map<string, number>();
+
+		currentData.forEach((item) => {
+			let value: string;
+			switch (navState.level) {
+				case "clusters":
+					value = String(
+						(item as K8sCluster)[colorGrouping.clusters]
+					);
+					break;
+				case "nodes":
+					value = String((item as K8sNode)[colorGrouping.nodes]);
+					break;
+				case "pods":
+					value = String((item as K8sPod)[colorGrouping.pods]);
+					break;
+				default:
+					return;
+			}
+			valueCounts.set(value, (valueCounts.get(value) || 0) + 1);
+		});
+
+		// Sort by count (descending) to determine color assignment order
+		const sortedValues = Array.from(valueCounts.entries())
+			.sort(([, a], [, b]) => b - a)
+			.map(([value]) => value);
+
+		// Create a mapper that pre-assigns colors based on frequency
+		const mapper = createColorMapper();
+		const preAssignedColors = new Map<string, string>();
+
+		// Pre-assign colors in order of frequency
+		sortedValues.forEach((value) => {
+			preAssignedColors.set(value, mapper(value));
+		});
+
+		// Return a function that uses the pre-assigned colors
+		return (id: string | null | undefined): string => {
+			if (!id) return "#6B7280";
+			return preAssignedColors.get(id) || mapper(id);
+		};
+	}, [navState.level, colorGrouping, searchQuery, currentData]); // Reset mapper when view or data changes
+
 	// Navigate to deeper level
 	const navigateForward = useCallback(
 		async (item: any, hex: Hex, hexSize: number) => {
@@ -405,13 +499,21 @@ export default function K8sHierarchyGrid({ clusters }: K8sHierarchyGridProps) {
 
 				// After loading is complete, clear loading state and start the animation
 				setLoadingHexId(null);
+				setPreviousAnimationPhase(animationPhase);
 				setAnimationPhase("zooming-out");
 
 				// Start zoom out animation
 				setTimeout(() => {
 					// Transition to zoom in phase
+					setPreviousAnimationPhase("zooming-out");
 					setAnimationPhase("zooming-in");
-					setSearchQuery(""); // Clear search when navigating
+
+					// Save current search to history before clearing
+					setSearchHistory((prev) => ({
+						...prev,
+						[navState.level]: searchQuery,
+					}));
+					setSearchQuery(""); // Clear search for new level
 
 					if (navState.level === "clusters") {
 						setNavState({
@@ -436,6 +538,7 @@ export default function K8sHierarchyGrid({ clusters }: K8sHierarchyGridProps) {
 				// Complete animation
 				setTimeout(() => {
 					setZoomOrigin(null);
+					setPreviousAnimationPhase("zooming-in");
 					setAnimationPhase("idle");
 				}, ANIMATION_COMPLETE_DELAY);
 			} catch (error) {
@@ -445,7 +548,7 @@ export default function K8sHierarchyGrid({ clusters }: K8sHierarchyGridProps) {
 				// TODO: Add proper error handling/display
 			}
 		},
-		[navState, SPACING]
+		[navState, SPACING, searchQuery]
 	);
 
 	// Navigate back
@@ -458,11 +561,16 @@ export default function K8sHierarchyGrid({ clusters }: K8sHierarchyGridProps) {
 			if (persistentZoomOrigin) {
 				setZoomOrigin(persistentZoomOrigin);
 			}
+			setPreviousAnimationPhase(animationPhase);
 			setAnimationPhase("reverse-zooming-out");
 
 			setTimeout(() => {
+				setPreviousAnimationPhase("reverse-zooming-out");
 				setAnimationPhase("reverse-zooming-in");
-				setSearchQuery(""); // Clear search when navigating back
+
+				// Restore the search from history for the previous level
+				setSearchQuery(searchHistory[previousLevel] || "");
+
 				setNavState({
 					level: previousLevel,
 					selectedCluster:
@@ -481,15 +589,14 @@ export default function K8sHierarchyGrid({ clusters }: K8sHierarchyGridProps) {
 			}, ANIMATION_DURATION);
 
 			setTimeout(() => {
+				setPreviousAnimationPhase("reverse-zooming-in");
 				setAnimationPhase("idle");
-				// Delay clearing zoom origin to prevent snap
-				setTimeout(() => {
-					setZoomOrigin(null);
-					setPersistentZoomOrigin(null);
-				}, ZOOM_ORIGIN_CLEAR_DELAY);
+				// Clear zoom origin immediately when coming from reverse animation
+				setZoomOrigin(null);
+				// Don't clear persistent zoom origin - keep it for potential forward animations
 			}, ANIMATION_COMPLETE_DELAY);
 		}
-	}, [navState, persistentZoomOrigin]);
+	}, [navState, persistentZoomOrigin, searchHistory]);
 
 	// Grid calculation
 	const { hexagons, hexSize } = useMemo(() => {
@@ -581,6 +688,8 @@ export default function K8sHierarchyGrid({ clusters }: K8sHierarchyGridProps) {
 				}}
 			>
 				{cluster.CLUSTER_NAME}
+				<br />
+				Nodes: {cluster.NODE_COUNT}
 			</div>
 		) : null;
 
@@ -595,6 +704,8 @@ export default function K8sHierarchyGrid({ clusters }: K8sHierarchyGridProps) {
 				}}
 			>
 				{node.NODE_NAME.split("-").slice(-2).join("-")}
+				<br />
+				Pods: {node.POD_COUNT}
 			</div>
 		) : null;
 
@@ -609,6 +720,7 @@ export default function K8sHierarchyGrid({ clusters }: K8sHierarchyGridProps) {
 				}}
 			>
 				{pod.POD_NAME.split("-").slice(-2).join("-")}
+				<br />
 			</div>
 		) : null;
 
@@ -626,6 +738,7 @@ export default function K8sHierarchyGrid({ clusters }: K8sHierarchyGridProps) {
 					Kubernetes Cluster
 				</div>
 			</div>
+			<hr />
 			<div className="space-y-1 text-xs">
 				<div className="flex justify-between">
 					<span className="text-muted-foreground">Region:</span>
@@ -658,6 +771,7 @@ export default function K8sHierarchyGrid({ clusters }: K8sHierarchyGridProps) {
 					Kubernetes Node
 				</div>
 			</div>
+			<hr />
 			<div className="space-y-1 text-xs">
 				<div className="flex justify-between">
 					<span className="text-muted-foreground">
@@ -702,6 +816,7 @@ export default function K8sHierarchyGrid({ clusters }: K8sHierarchyGridProps) {
 					Kubernetes Pod
 				</div>
 			</div>
+			<hr />
 			<div className="space-y-1 text-xs">
 				<div className="flex justify-between">
 					<span className="text-muted-foreground">Namespace:</span>
@@ -761,11 +876,15 @@ export default function K8sHierarchyGrid({ clusters }: K8sHierarchyGridProps) {
 				const clusterField = String(
 					(item as K8sCluster)[colorGrouping.clusters]
 				);
-				return generateColorFromId(clusterField);
+				return colorMapper(clusterField);
 			case "nodes":
-				return getNodeColor(item as K8sNode, colorGrouping.nodes);
+				const nodeField = String(
+					(item as K8sNode)[colorGrouping.nodes]
+				);
+				return colorMapper(nodeField);
 			case "pods":
-				return getPodColor(item as K8sPod, colorGrouping.pods);
+				const podField = String((item as K8sPod)[colorGrouping.pods]);
+				return colorMapper(podField);
 			default:
 				return "#6B7280";
 		}
@@ -780,23 +899,20 @@ export default function K8sHierarchyGrid({ clusters }: K8sHierarchyGridProps) {
 	};
 
 	return (
-		<div className="min-h-screen bg-gray-900 flex items-center justify-center p-8">
-			<div className="flex flex-col mt-10">
-				<h1 className="text-3xl font-bold text-white mb-4">
-					K8s Hierarchical Explorer
-				</h1>
-
+		<div className="flex items-center justify-center p-8">
+			<div className="flex flex-col">
 				{/* Breadcrumb navigation */}
 				<div className="mb-6 flex items-center gap-2 max-w-[600px]">
-					<button
+					<Button
+						variant="default"
 						onClick={navigateBack}
 						disabled={navState.history.length <= 1}
-						className="px-3 py-1 bg-gray-700 text-white rounded disabled:opacity-50 disabled:cursor-not-allowed hover:bg-gray-600 transition-colors flex-shrink-0"
+						className="px-3 py-1 rounded disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex-shrink-0 rounded-md bg-[#e42b01] rounded-[2px]"
 					>
 						← Back
-					</button>
+					</Button>
 
-					<div className="flex items-center gap-2 text-white min-w-0 overflow-hidden">
+					<div className="flex items-center gap-2 min-w-0 overflow-hidden">
 						<span
 							className={
 								navState.level === "clusters"
@@ -852,7 +968,7 @@ export default function K8sHierarchyGrid({ clusters }: K8sHierarchyGridProps) {
 						placeholder={`Search ${navState.level}...`}
 						value={searchQuery}
 						onChange={(e) => setSearchQuery(e.target.value)}
-						className="bg-gray-700 text-white border-gray-600 placeholder:text-gray-400 flex-1"
+						className="flex-1 bg-white border border-border rounded-[0px]"
 					/>
 					<Select
 						value={colorGrouping[navState.level]}
@@ -863,10 +979,10 @@ export default function K8sHierarchyGrid({ clusters }: K8sHierarchyGridProps) {
 							}));
 						}}
 					>
-						<SelectTrigger className="w-[200px] bg-gray-700 text-white border-gray-600">
+						<SelectTrigger className="w-[200px] bg-white border border-border rounded-[0px]">
 							<SelectValue placeholder="Group colors by..." />
 						</SelectTrigger>
-						<SelectContent className="bg-gray-700 text-white border-gray-600">
+						<SelectContent className="rounded-[0px]">
 							{navState.level === "clusters" && (
 								<>
 									<SelectItem value="CLOUD_ACCOUNT_ID">
@@ -953,7 +1069,7 @@ export default function K8sHierarchyGrid({ clusters }: K8sHierarchyGridProps) {
 				</div>
 
 				<div className="relative">
-					<div className="bg-gray-800 rounded-lg p-4 shadow-2xl inline-block">
+					<div className="p-4 inline-block bg-white border rounded-[0px]">
 						<svg
 							viewBox={viewBox}
 							className="block"
@@ -979,7 +1095,10 @@ export default function K8sHierarchyGrid({ clusters }: K8sHierarchyGridProps) {
 											animationPhase === "zooming-out" &&
 											zoomOrigin
 												? `${zoomOrigin.x}px ${zoomOrigin.y}px`
-												: persistentZoomOrigin // Keep using persistent zoom origin even in idle briefly
+												: // Only use persistent zoom origin in idle if we came from forward animation
+												persistentZoomOrigin &&
+												  previousAnimationPhase ===
+														"zooming-in"
 												? `${persistentZoomOrigin.x}px ${persistentZoomOrigin.y}px`
 												: "0px 0px",
 										transition:
@@ -1150,12 +1269,8 @@ export default function K8sHierarchyGrid({ clusters }: K8sHierarchyGridProps) {
 									transform: scale(6);
 									opacity: 0;
 								}
-								99% {
-									transform: scale(1);
-									opacity: 1;
-								}
 								100% {
-									transform: scale(1);
+									transform: scale(0.755);
 									opacity: 1;
 								}
 							}
@@ -1173,48 +1288,50 @@ export default function K8sHierarchyGrid({ clusters }: K8sHierarchyGridProps) {
 					</div>
 
 					{/* Dynamic legend based on actual data */}
-					<div className="mt-4 flex flex-wrap gap-3 text-white text-sm max-w-[600px]">
+					<div className="mt-4 flex flex-wrap gap-3 text-sm max-w-[600px]">
 						{navState.level === "clusters" &&
 							(() => {
 								// Group clusters by selected field and count
 								const groupField = colorGrouping.clusters;
-								const groups = clusters.reduce(
-									(acc, cluster) => {
-										const value = String(
-											cluster[groupField]
-										);
-										acc[value] = (acc[value] || 0) + 1;
-										return acc;
-									},
-									{} as Record<string, number>
-								);
+								const groups = new Map<string, number>();
 
-								return Object.entries(groups).map(
-									([value, count]) => (
+								// Count occurrences
+								currentData.forEach((item) => {
+									const value = String(
+										(item as K8sCluster)[groupField]
+									);
+									groups.set(
+										value,
+										(groups.get(value) || 0) + 1
+									);
+								});
+
+								// Sort by count (descending) to match color assignment
+								const sortedGroups = Array.from(
+									groups.entries()
+								).sort(([, a], [, b]) => b - a);
+
+								return sortedGroups.map(([value, count]) => (
+									<div
+										key={value}
+										className="flex items-center gap-2"
+										title={value}
+									>
 										<div
-											key={value}
-											className="flex items-center gap-2"
-											title={value}
-										>
-											<div
-												className="w-3 h-3 rounded"
-												style={{
-													backgroundColor:
-														generateColorFromId(
-															value
-														),
-												}}
-											/>
-											<span className="text-xs">
-												{value.length > 20
-													? value.substring(0, 17) +
-													  "..."
-													: value}{" "}
-												({count})
-											</span>
-										</div>
-									)
-								);
+											className="w-3 h-3 rounded"
+											style={{
+												backgroundColor:
+													colorMapper(value),
+											}}
+										/>
+										<span className="text-xs">
+											{value.length > 20
+												? value.substring(0, 17) + "..."
+												: value}{" "}
+											({count})
+										</span>
+									</div>
+								));
 							})()}
 
 						{navState.level === "nodes" &&
@@ -1222,21 +1339,31 @@ export default function K8sHierarchyGrid({ clusters }: K8sHierarchyGridProps) {
 							(() => {
 								// Group nodes by selected field and count
 								const groupField = colorGrouping.nodes;
-								const groups = navState.nodes.reduce(
-									(acc, node) => {
-										const value = String(node[groupField]);
-										acc[value] = (acc[value] || 0) + 1;
-										return acc;
-									},
-									{} as Record<string, number>
-								);
+								const groups = new Map<string, number>();
 
-								// Sort by count descending and take top types
-								const sortedGroups = Object.entries(groups)
-									.sort(([, a], [, b]) => b - a)
-									.slice(0, 6); // Show top 6 groups
+								// Count occurrences
+								currentData.forEach((item) => {
+									const value = String(
+										(item as K8sNode)[groupField]
+									);
+									groups.set(
+										value,
+										(groups.get(value) || 0) + 1
+									);
+								});
 
-								return sortedGroups.map(([value, count]) => (
+								// Sort by count (descending) to match color assignment
+								const sortedGroups = Array.from(
+									groups.entries()
+								).sort(([, a], [, b]) => b - a);
+
+								// Take top 6 groups if there are many
+								const displayEntries =
+									sortedGroups.length > 6
+										? sortedGroups.slice(0, 6)
+										: sortedGroups;
+
+								return displayEntries.map(([value, count]) => (
 									<div
 										key={value}
 										className="flex items-center gap-2"
@@ -1245,7 +1372,7 @@ export default function K8sHierarchyGrid({ clusters }: K8sHierarchyGridProps) {
 											className="w-3 h-3 rounded"
 											style={{
 												backgroundColor:
-													generateColorFromId(value),
+													colorMapper(value),
 											}}
 										/>
 										<span className="text-xs">
@@ -1260,36 +1387,41 @@ export default function K8sHierarchyGrid({ clusters }: K8sHierarchyGridProps) {
 							(() => {
 								// Group pods by selected field and count
 								const groupField = colorGrouping.pods;
-								const groups = navState.pods.reduce(
-									(acc, pod) => {
-										const value = String(pod[groupField]);
-										acc[value] = (acc[value] || 0) + 1;
-										return acc;
-									},
-									{} as Record<string, number>
-								);
+								const groups = new Map<string, number>();
 
-								return Object.entries(groups).map(
-									([value, count]) => (
+								// Count occurrences
+								currentData.forEach((item) => {
+									const value = String(
+										(item as K8sPod)[groupField]
+									);
+									groups.set(
+										value,
+										(groups.get(value) || 0) + 1
+									);
+								});
+
+								// Sort by count (descending) to match color assignment
+								const sortedGroups = Array.from(
+									groups.entries()
+								).sort(([, a], [, b]) => b - a);
+
+								return sortedGroups.map(([value, count]) => (
+									<div
+										key={value}
+										className="flex items-center gap-2"
+									>
 										<div
-											key={value}
-											className="flex items-center gap-2"
-										>
-											<div
-												className="w-3 h-3 rounded"
-												style={{
-													backgroundColor:
-														generateColorFromId(
-															value
-														),
-												}}
-											/>
-											<span className="text-xs">
-												{value} ({count})
-											</span>
-										</div>
-									)
-								);
+											className="w-3 h-3 rounded"
+											style={{
+												backgroundColor:
+													colorMapper(value),
+											}}
+										/>
+										<span className="text-xs">
+											{value} ({count})
+										</span>
+									</div>
+								));
 							})()}
 					</div>
 				</div>
