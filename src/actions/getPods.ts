@@ -1,10 +1,11 @@
 "use server";
 
 import { K8sNode, K8sPod } from "@/types/k8s";
-import { getOrgIDSnowflake } from "@/utils/organization";
-import { snowflakeClient } from "@/utils/snowflake";
+import { orgIdToSnowflake } from "@/lib/organization";
+import { snowflakeClient } from "@/lib/snowflake";
 
-export async function getPods(node: K8sNode): Promise<K8sPod[]> {
+export async function getPods(orgID: string, node: K8sNode): Promise<K8sPod[]> {
+	const snowflakeOrgID = orgIdToSnowflake(orgID);
 	const query = `
         SELECT
             cloud_account_id
@@ -15,7 +16,8 @@ export async function getPods(node: K8sNode): Promise<K8sPod[]> {
             , pod_name
             , kubernetes_pod_name
             , kubernetes_pod_id
-        FROM ALFA_BILLING.CZ_PROMETHEUS_EXTERNAL."${getOrgIDSnowflake()}_POD_HISTORY"
+        FROM ${process.env
+			.SNOWFLAKE_DATABASE!}.CZ_PROMETHEUS_EXTERNAL."${snowflakeOrgID}_POD_HISTORY"
         WHERE 1=1
             AND cloud_account_id = '${node.CLOUD_ACCOUNT_ID}'
             AND cluster_name = '${node.CLUSTER_NAME}'

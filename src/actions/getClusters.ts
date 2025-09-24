@@ -1,10 +1,12 @@
 "use server";
 
+import { Organization } from "@/types/organization";
 import { K8sCluster } from "@/types/k8s";
-import { getOrgIDSnowflake } from "@/utils/organization";
-import { snowflakeClient } from "@/utils/snowflake";
+import { orgIdToSnowflake } from "@/lib/organization";
+import { snowflakeClient } from "@/lib/snowflake";
 
-export async function getClusters(): Promise<K8sCluster[]> {
+export async function getClusters(orgID: string): Promise<K8sCluster[]> {
+	const snowflakeOrgID = orgIdToSnowflake(orgID);
 	const query = `
         SELECT
             cloud_account_id
@@ -12,7 +14,8 @@ export async function getClusters(): Promise<K8sCluster[]> {
             , cloud_region as region
             , cloud_provider
             , count(*) as node_count
-        FROM ALFA_BILLING.CZ_PROMETHEUS_EXTERNAL."${getOrgIDSnowflake()}_NODE_HISTORY"
+        FROM ${process.env
+			.SNOWFLAKE_DATABASE!}.CZ_PROMETHEUS_EXTERNAL."${snowflakeOrgID}_NODE_HISTORY"
         GROUP BY cloud_account_id, cluster_name, region, cloud_provider
     `;
 

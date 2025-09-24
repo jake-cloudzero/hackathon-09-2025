@@ -1,10 +1,14 @@
 "use server";
 
 import { K8sCluster, K8sNode } from "@/types/k8s";
-import { getOrgIDSnowflake } from "@/utils/organization";
-import { snowflakeClient } from "@/utils/snowflake";
+import { orgIdToSnowflake } from "@/lib/organization";
+import { snowflakeClient } from "@/lib/snowflake";
 
-export async function getNodes(cluster: K8sCluster): Promise<K8sNode[]> {
+export async function getNodes(
+	orgID: string,
+	cluster: K8sCluster
+): Promise<K8sNode[]> {
+	const snowflakeOrgID = orgIdToSnowflake(orgID);
 	const query = `
         SELECT
             nh.cloud_account_id
@@ -17,8 +21,10 @@ export async function getNodes(cluster: K8sCluster): Promise<K8sNode[]> {
             , nh.node_cores
             , nh.node_memory
             , COUNT(ph.*) AS pod_count
-        FROM ALFA_BILLING.CZ_PROMETHEUS_EXTERNAL."${getOrgIDSnowflake()}_NODE_HISTORY" nh
-        JOIN ALFA_BILLING.CZ_PROMETHEUS_EXTERNAL."${getOrgIDSnowflake()}_POD_HISTORY" ph
+        FROM ${process.env
+			.SNOWFLAKE_DATABASE!}.CZ_PROMETHEUS_EXTERNAL."${snowflakeOrgID}_NODE_HISTORY" nh
+        JOIN ${process.env
+			.SNOWFLAKE_DATABASE!}.CZ_PROMETHEUS_EXTERNAL."${snowflakeOrgID}_POD_HISTORY" ph
             ON 1=1
             AND nh.cloud_account_id = ph.cloud_account_id
             AND nh.cluster_name = ph.cluster_name

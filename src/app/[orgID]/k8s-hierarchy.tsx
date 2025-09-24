@@ -21,6 +21,7 @@ import { getQueryClient } from "@/components/providers";
 import { getPods } from "@/actions/getPods";
 import { Button } from "@/components/ui/button";
 import CloudZeroLogo from "@/components/cz";
+import { useParams, useRouter } from "next/navigation";
 
 type NavigationLevel = "clusters" | "nodes" | "pods";
 
@@ -145,32 +146,37 @@ const generateColorFromId = (id: string | null | undefined): string => {
 	return COLOR_PALETTE[colorIndex];
 };
 
-async function fetchNodes(cluster: K8sCluster): Promise<K8sNode[]> {
+async function fetchNodes(
+	orgID: string,
+	cluster: K8sCluster
+): Promise<K8sNode[]> {
 	// fetch with cache using react-query
 	const client = getQueryClient();
 	return await client.fetchQuery({
 		queryKey: [
 			"getNodes",
+			orgID,
 			cluster.CLOUD_ACCOUNT_ID,
 			cluster.CLUSTER_NAME,
 			cluster.REGION,
 		],
-		queryFn: () => getNodes(cluster),
+		queryFn: () => getNodes(orgID, cluster),
 	});
 }
 
-async function fetchPods(node: K8sNode): Promise<K8sPod[]> {
+async function fetchPods(orgID: string, node: K8sNode): Promise<K8sPod[]> {
 	// fetch with cache using react-query
 	const client = getQueryClient();
 	return await client.fetchQuery({
 		queryKey: [
 			"getPods",
+			orgID,
 			node.CLOUD_ACCOUNT_ID,
 			node.CLUSTER_NAME,
 			node.REGION,
 			node.NODE_NAME,
 		],
-		queryFn: () => getPods(node),
+		queryFn: () => getPods(orgID, node),
 	});
 }
 
@@ -387,6 +393,12 @@ export default function K8sHierarchyGrid({ clusters }: K8sHierarchyGridProps) {
 	const ANIMATION_COMPLETE_DELAY = 900;
 	const ZOOM_ORIGIN_CLEAR_DELAY = 200;
 
+	// get the path parameter to parse the org id
+	const { orgID } = useParams();
+
+	// get the router for navigations
+	const router = useRouter();
+
 	// Get current data based on navigation level and apply search filter
 	const currentData = useMemo(() => {
 		let data: (K8sCluster | K8sNode | K8sPod)[] = [];
@@ -491,10 +503,16 @@ export default function K8sHierarchyGrid({ clusters }: K8sHierarchyGridProps) {
 
 				if (navState.level === "clusters") {
 					// Fetch nodes for the selected cluster
-					childData = await fetchNodes(item as K8sCluster);
+					childData = await fetchNodes(
+						orgID as string,
+						item as K8sCluster
+					);
 				} else if (navState.level === "nodes") {
 					// Fetch pods for the selected node
-					childData = await fetchPods(item as K8sNode);
+					childData = await fetchPods(
+						orgID as string,
+						item as K8sNode
+					);
 				}
 
 				// After loading is complete, clear loading state and start the animation
@@ -595,6 +613,9 @@ export default function K8sHierarchyGrid({ clusters }: K8sHierarchyGridProps) {
 				setZoomOrigin(null);
 				// Don't clear persistent zoom origin - keep it for potential forward animations
 			}, ANIMATION_COMPLETE_DELAY);
+		} else {
+			// navigate backwards
+			router.back();
 		}
 	}, [navState, persistentZoomOrigin, searchHistory]);
 
@@ -906,7 +927,6 @@ export default function K8sHierarchyGrid({ clusters }: K8sHierarchyGridProps) {
 					<Button
 						variant="default"
 						onClick={navigateBack}
-						disabled={navState.history.length <= 1}
 						className="px-3 py-1 rounded disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex-shrink-0 rounded-md bg-[#e42b01] rounded-[2px]"
 					>
 						← Back
