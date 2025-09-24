@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import K8sHierarchyGrid from "./k8s-hierarchy";
-import { K8sCluster } from "@/app/types/k8s";
+import { K8sCluster } from "@/types/k8s";
 import { useQuery } from "@tanstack/react-query";
 import { getClusters } from "@/actions/getClusters";
 

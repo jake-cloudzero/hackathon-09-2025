@@ -2,12 +2,23 @@
 
 import { useState, useMemo, useCallback } from "react";
 import { Grid, Hex, spiral } from "honeycomb-grid";
-import { K8sCluster, K8sNode, K8sPod } from "@/app/types/k8s";
+import { K8sCluster, K8sNode, K8sPod } from "@/types/k8s";
 import {
 	HoverCard,
 	HoverCardContent,
 	HoverCardTrigger,
 } from "@/components/ui/hover-card";
+import { Input } from "@/components/ui/input";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/components/ui/select";
+import { getNodes } from "@/actions/getNodes";
+import { getQueryClient } from "@/components/providers";
+import { getPods } from "@/actions/getPods";
 
 type NavigationLevel = "clusters" | "nodes" | "pods";
 
@@ -34,12 +45,17 @@ interface Point {
 }
 
 // Generate a consistent color from a string (cloud account ID)
-const generateColorFromId = (id: string): string => {
+const generateColorFromId = (id: string | null | undefined): string => {
+	// Handle null/undefined/empty string
+	if (!id) {
+		return "#6B7280"; // Default gray color for invalid inputs
+	}
+
 	// Simple hash function to convert string to number
 	let hash = 0;
 	for (let i = 0; i < id.length; i++) {
 		const char = id.charCodeAt(i);
-		hash = ((hash << 5) - hash) + char;
+		hash = (hash << 5) - hash + char;
 		hash = hash & hash; // Convert to 32-bit integer
 	}
 
@@ -55,11 +71,13 @@ const generateColorFromId = (id: string): string => {
 	// Convert HSL to hex
 	const hslToHex = (h: number, s: number, l: number): string => {
 		l /= 100;
-		const a = s * Math.min(l, 1 - l) / 100;
+		const a = (s * Math.min(l, 1 - l)) / 100;
 		const f = (n: number) => {
 			const k = (n + h / 30) % 12;
 			const color = l - a * Math.max(Math.min(k - 3, 9 - k, 1), -1);
-			return Math.round(255 * color).toString(16).padStart(2, '0');
+			return Math.round(255 * color)
+				.toString(16)
+				.padStart(2, "0");
 		};
 		return `#${f(0)}${f(8)}${f(4)}`;
 	};
@@ -67,93 +85,43 @@ const generateColorFromId = (id: string): string => {
 	return hslToHex(hue, saturation, lightness);
 };
 
-const getNodeColor = (node: K8sNode): string => {
-	// Color based on resource availability
-	const memoryGB = node.NODE_MEMORY / 1024;
-	if (memoryGB >= 16) return "#10B981"; // Green for high memory
-	if (memoryGB >= 8) return "#3B82F6"; // Blue for medium memory
-	return "#F59E0B"; // Yellow for low memory
+const getNodeColor = (node: K8sNode, field: keyof K8sNode): string => {
+	// Generate consistent colors based on selected field
+	return generateColorFromId(String(node[field]));
 };
 
-const getPodColor = (pod: K8sPod): string => {
-	// Color based on workload type
-	const workloadColors: Record<string, string> = {
-		Deployment: "#10B981",
-		StatefulSet: "#3B82F6",
-		DaemonSet: "#8B5CF6",
-		Job: "#F59E0B",
-		CronJob: "#EC4899",
-	};
-	return workloadColors[pod.WORKLOAD_TYPE] || "#6B7280";
+const getPodColor = (pod: K8sPod, field: keyof K8sPod): string => {
+	// Generate consistent colors based on selected field
+	return generateColorFromId(String(pod[field]));
 };
 
-// Mock data generators for testing - these will be replaced by actual API calls
-function generateMockNodes(cluster: K8sCluster): K8sNode[] {
-	const instanceTypes = [
-		"t3.medium",
-		"t3.large",
-		"t3.xlarge",
-		"m5.large",
-		"m5.xlarge",
-	];
-	return Array.from({ length: cluster.NODE_COUNT }, (_, i) => ({
-		NODE_NAME: `${cluster.CLUSTER_NAME}-node-${i + 1}`,
-		INSTANCE_TYPE:
-			instanceTypes[Math.floor(Math.random() * instanceTypes.length)],
-		CLOUD_LOCAL_ID: `i-${Math.random().toString(36).substring(2, 11)}`,
-		NODE_CORES: [2, 4, 8, 16][Math.floor(Math.random() * 4)],
-		NODE_MEMORY: [4096, 8192, 16384, 32768][Math.floor(Math.random() * 4)],
-		POD_COUNT: Math.floor(Math.random() * 20) + 5,
-	}));
-}
-
-function generateMockPods(node: K8sNode): K8sPod[] {
-	const workloadTypes = [
-		"Deployment",
-		"StatefulSet",
-		"DaemonSet",
-		"Job",
-		"CronJob",
-	];
-	const namespaces = [
-		"default",
-		"kube-system",
-		"monitoring",
-		"app",
-		"database",
-	];
-	return Array.from({ length: node.POD_COUNT }, (_, i) => ({
-		KUBERNETES_POD_ID: `${node.NODE_NAME}-pod-${i}`,
-		KUBERNETES_POD_NAME: `pod-${Math.random()
-			.toString(36)
-			.substring(2, 11)}`,
-		POD_NAME: `app-${Math.random().toString(36).substring(2, 7)}`,
-		NAMESPACE: namespaces[Math.floor(Math.random() * namespaces.length)],
-		WORKLOAD_TYPE:
-			workloadTypes[Math.floor(Math.random() * workloadTypes.length)],
-	}));
-}
-
-// External data fetching functions
-// These should be replaced with actual API calls to fetch data
 async function fetchNodes(cluster: K8sCluster): Promise<K8sNode[]> {
-	// TODO: Replace with actual API call to fetch nodes for the given cluster
-	// Example: const response = await fetch(`/api/clusters/${cluster.CLUSTER_NAME}/nodes`);
-	// return response.json();
-
-	// Mock implementation with delay
-	await new Promise((resolve) => setTimeout(resolve, 1000));
-	return generateMockNodes(cluster);
+	// fetch with cache using react-query
+	const client = getQueryClient();
+	return await client.fetchQuery({
+		queryKey: [
+			"getNodes",
+			cluster.CLOUD_ACCOUNT_ID,
+			cluster.CLUSTER_NAME,
+			cluster.REGION,
+		],
+		queryFn: () => getNodes(cluster),
+	});
 }
 
 async function fetchPods(node: K8sNode): Promise<K8sPod[]> {
-	// TODO: Replace with actual API call to fetch pods for the given node
-	// Example: const response = await fetch(`/api/nodes/${node.NODE_NAME}/pods`);
-	// return response.json();
-
-	// Mock implementation with delay
-	await new Promise((resolve) => setTimeout(resolve, 1000));
-	return generateMockPods(node);
+	// fetch with cache using react-query
+	const client = getQueryClient();
+	return await client.fetchQuery({
+		queryKey: [
+			"getPods",
+			node.CLOUD_ACCOUNT_ID,
+			node.CLUSTER_NAME,
+			node.REGION,
+			node.NODE_NAME,
+		],
+		queryFn: () => getPods(node),
+	});
 }
 
 // Hexagon component with animation support
@@ -167,6 +135,7 @@ interface AnimatedHexagonProps<T> {
 	color: string;
 	spacing?: number;
 	isLoading?: boolean;
+	isAnimating?: boolean;
 }
 
 function AnimatedHexagon<T>({
@@ -179,6 +148,7 @@ function AnimatedHexagon<T>({
 	color,
 	spacing = 1.05,
 	isLoading = false,
+	isAnimating = false,
 }: AnimatedHexagonProps<T>) {
 	const [isHovered, setIsHovered] = useState(false);
 
@@ -280,11 +250,11 @@ function AnimatedHexagon<T>({
 			{/* Show abbreviated content in cell if provided and not loading */}
 			{!isLoading && renderContent && (
 				<foreignObject
-					x={-size * 0.5}
-					y={-size * 0.2}
-					width={size}
-					height={size * 0.4}
-					style={{ pointerEvents: "none" }}
+					x={-size * 0.8}
+					y={-size * 0.3}
+					width={size * 1.6}
+					height={size * 0.6}
+					style={{ pointerEvents: "none", overflow: "visible" }}
 				>
 					<div
 						style={{
@@ -302,8 +272,8 @@ function AnimatedHexagon<T>({
 		</g>
 	);
 
-	// If hover content is provided, wrap in HoverCard
-	if (hoverContent && !isLoading) {
+	// If hover content is provided and not animating, wrap in HoverCard
+	if (hoverContent && !isLoading && !isAnimating) {
 		return (
 			<HoverCard openDelay={200} closeDelay={100}>
 				<HoverCardTrigger asChild>{hexagonElement}</HoverCardTrigger>
@@ -334,10 +304,22 @@ export default function K8sHierarchyGrid({ clusters }: K8sHierarchyGridProps) {
 	const [animationPhase, setAnimationPhase] =
 		useState<AnimationPhase>("idle");
 	const [loadingHexId, setLoadingHexId] = useState<string | null>(null);
+	const [searchQuery, setSearchQuery] = useState<string>("");
+	const [colorGrouping, setColorGrouping] = useState<{
+		clusters: keyof K8sCluster;
+		nodes: keyof K8sNode;
+		pods: keyof K8sPod;
+	}>({
+		clusters: "CLOUD_ACCOUNT_ID",
+		nodes: "INSTANCE_TYPE",
+		pods: "NAMESPACE",
+	});
 
 	// Create dynamic color mapping for cloud accounts using seeded colors
 	const accountColorMap = useMemo(() => {
-		const uniqueAccounts = [...new Set(clusters.map(c => c.CLOUD_ACCOUNT_ID))];
+		const uniqueAccounts = [
+			...new Set(clusters.map((c) => c.CLOUD_ACCOUNT_ID)),
+		];
 		const colorMap: Record<string, string> = {};
 
 		uniqueAccounts.forEach((accountId) => {
@@ -357,19 +339,45 @@ export default function K8sHierarchyGrid({ clusters }: K8sHierarchyGridProps) {
 	const ANIMATION_COMPLETE_DELAY = 900;
 	const ZOOM_ORIGIN_CLEAR_DELAY = 200;
 
-	// Get current data based on navigation level
+	// Get current data based on navigation level and apply search filter
 	const currentData = useMemo(() => {
+		let data: (K8sCluster | K8sNode | K8sPod)[] = [];
+
 		switch (navState.level) {
 			case "clusters":
-				return clusters;
+				data = clusters;
+				break;
 			case "nodes":
-				return navState.nodes || [];
+				data = navState.nodes || [];
+				break;
 			case "pods":
-				return navState.pods || [];
-			default:
-				return [];
+				data = navState.pods || [];
+				break;
 		}
-	}, [navState.level, clusters, navState.nodes, navState.pods]);
+
+		// Apply search filter if query is present
+		if (searchQuery.trim()) {
+			const query = searchQuery.toLowerCase().trim();
+			data = data.filter((item) => {
+				if (navState.level === "clusters") {
+					return (
+						item as K8sCluster
+					).CLUSTER_NAME.toLowerCase().includes(query);
+				} else if (navState.level === "nodes") {
+					return (item as K8sNode).NODE_NAME.toLowerCase().includes(
+						query
+					);
+				} else if (navState.level === "pods") {
+					return (item as K8sPod).POD_NAME.toLowerCase().includes(
+						query
+					);
+				}
+				return false;
+			});
+		}
+
+		return data;
+	}, [navState.level, clusters, navState.nodes, navState.pods, searchQuery]);
 
 	// Navigate to deeper level
 	const navigateForward = useCallback(
@@ -403,6 +411,7 @@ export default function K8sHierarchyGrid({ clusters }: K8sHierarchyGridProps) {
 				setTimeout(() => {
 					// Transition to zoom in phase
 					setAnimationPhase("zooming-in");
+					setSearchQuery(""); // Clear search when navigating
 
 					if (navState.level === "clusters") {
 						setNavState({
@@ -453,6 +462,7 @@ export default function K8sHierarchyGrid({ clusters }: K8sHierarchyGridProps) {
 
 			setTimeout(() => {
 				setAnimationPhase("reverse-zooming-in");
+				setSearchQuery(""); // Clear search when navigating back
 				setNavState({
 					level: previousLevel,
 					selectedCluster:
@@ -588,7 +598,19 @@ export default function K8sHierarchyGrid({ clusters }: K8sHierarchyGridProps) {
 			</div>
 		) : null;
 
-	const renderPodAbbrev = (_pod: K8sPod) => null; // No text for pods due to scale
+	const renderPodAbbrev = (pod: K8sPod) =>
+		showText ? (
+			<div
+				style={{
+					color: "white",
+					fontSize: "9px",
+					textAlign: "center",
+					fontWeight: "bold",
+				}}
+			>
+				{pod.POD_NAME.split("-").slice(-2).join("-")}
+			</div>
+		) : null;
 
 	// Detailed hover card content
 	const renderClusterHover = (cluster: K8sCluster) => (
@@ -650,7 +672,7 @@ export default function K8sHierarchyGrid({ clusters }: K8sHierarchyGridProps) {
 				<div className="flex justify-between">
 					<span className="text-muted-foreground">Memory:</span>
 					<span className="font-medium">
-						{(node.NODE_MEMORY / 1024).toFixed(1)} GB
+						{(node.NODE_MEMORY / 1000 ** 3).toFixed(1)} GB
 					</span>
 				</div>
 				<div className="flex justify-between">
@@ -736,11 +758,14 @@ export default function K8sHierarchyGrid({ clusters }: K8sHierarchyGridProps) {
 	const getColor = (item: any) => {
 		switch (navState.level) {
 			case "clusters":
-				return accountColorMap[(item as K8sCluster).CLOUD_ACCOUNT_ID] || "#6B7280";
+				const clusterField = String(
+					(item as K8sCluster)[colorGrouping.clusters]
+				);
+				return generateColorFromId(clusterField);
 			case "nodes":
-				return getNodeColor(item as K8sNode);
+				return getNodeColor(item as K8sNode, colorGrouping.nodes);
 			case "pods":
-				return getPodColor(item as K8sPod);
+				return getPodColor(item as K8sPod, colorGrouping.pods);
 			default:
 				return "#6B7280";
 		}
@@ -756,39 +781,44 @@ export default function K8sHierarchyGrid({ clusters }: K8sHierarchyGridProps) {
 
 	return (
 		<div className="min-h-screen bg-gray-900 flex items-center justify-center p-8">
-			<div className="flex flex-col">
+			<div className="flex flex-col mt-10">
 				<h1 className="text-3xl font-bold text-white mb-4">
 					K8s Hierarchical Explorer
 				</h1>
 
 				{/* Breadcrumb navigation */}
-				<div className="mb-6 flex items-center gap-2">
+				<div className="mb-6 flex items-center gap-2 max-w-[600px]">
 					<button
 						onClick={navigateBack}
 						disabled={navState.history.length <= 1}
-						className="px-3 py-1 bg-gray-700 text-white rounded disabled:opacity-50 disabled:cursor-not-allowed hover:bg-gray-600 transition-colors"
+						className="px-3 py-1 bg-gray-700 text-white rounded disabled:opacity-50 disabled:cursor-not-allowed hover:bg-gray-600 transition-colors flex-shrink-0"
 					>
 						← Back
 					</button>
 
-					<div className="flex items-center gap-2 text-white">
+					<div className="flex items-center gap-2 text-white min-w-0 overflow-hidden">
 						<span
 							className={
 								navState.level === "clusters"
-									? "font-bold"
-									: "opacity-70"
+									? "font-bold flex-shrink-0"
+									: "opacity-70 flex-shrink-0"
 							}
 						>
 							Clusters
 						</span>
 						{navState.selectedCluster && (
 							<>
-								<span className="opacity-50">/</span>
+								<span className="opacity-50 flex-shrink-0">
+									/
+								</span>
 								<span
 									className={
 										navState.level === "nodes"
-											? "font-bold"
-											: "opacity-70"
+											? "font-bold truncate"
+											: "opacity-70 truncate"
+									}
+									title={
+										navState.selectedCluster.CLUSTER_NAME
 									}
 								>
 									{navState.selectedCluster.CLUSTER_NAME}
@@ -797,13 +827,16 @@ export default function K8sHierarchyGrid({ clusters }: K8sHierarchyGridProps) {
 						)}
 						{navState.selectedNode && (
 							<>
-								<span className="opacity-50">/</span>
+								<span className="opacity-50 flex-shrink-0">
+									/
+								</span>
 								<span
 									className={
 										navState.level === "pods"
-											? "font-bold"
-											: "opacity-70"
+											? "font-bold truncate"
+											: "opacity-70 truncate"
 									}
+									title={navState.selectedNode.NODE_NAME}
 								>
 									{navState.selectedNode.NODE_NAME}
 								</span>
@@ -812,46 +845,194 @@ export default function K8sHierarchyGrid({ clusters }: K8sHierarchyGridProps) {
 					</div>
 				</div>
 
-				<div className="bg-gray-800 rounded-lg p-4 shadow-2xl">
-					<svg
-						viewBox={viewBox}
-						className="block"
-						style={{
-							width: `${GRID_WIDTH}px`,
-							height: `${GRID_HEIGHT}px`,
+				{/* Search bar and color grouping selector */}
+				<div className="mb-4 w-full flex gap-3">
+					<Input
+						type="text"
+						placeholder={`Search ${navState.level}...`}
+						value={searchQuery}
+						onChange={(e) => setSearchQuery(e.target.value)}
+						className="bg-gray-700 text-white border-gray-600 placeholder:text-gray-400 flex-1"
+					/>
+					<Select
+						value={colorGrouping[navState.level]}
+						onValueChange={(value) => {
+							setColorGrouping((prev) => ({
+								...prev,
+								[navState.level]: value,
+							}));
 						}}
 					>
-						{/* Main grid - only show during idle or forward zoom-out */}
-						{(animationPhase === "idle" ||
-							animationPhase === "zooming-out") && (
-							<g
-								style={{
-									transform:
-										animationPhase === "zooming-out"
-											? `scale(${PARENT_ZOOM_SCALE})`
-											: "scale(1)",
-									opacity:
-										animationPhase === "zooming-out"
-											? 0
-											: 1,
-									transformOrigin:
-										animationPhase === "zooming-out" &&
-										zoomOrigin
-											? `${zoomOrigin.x}px ${zoomOrigin.y}px`
-											: persistentZoomOrigin // Keep using persistent zoom origin even in idle briefly
-											? `${persistentZoomOrigin.x}px ${persistentZoomOrigin.y}px`
-											: "0px 0px",
-									transition:
-										animationPhase === "zooming-out"
-											? "transform 0.5s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.5s ease-out"
-											: "none",
-								}}
-							>
-								{hexagons.map(({ hex, data }, index) => {
-									const hexId = `${hex.q},${hex.r},${hex.s}`;
-									return (
+						<SelectTrigger className="w-[200px] bg-gray-700 text-white border-gray-600">
+							<SelectValue placeholder="Group colors by..." />
+						</SelectTrigger>
+						<SelectContent className="bg-gray-700 text-white border-gray-600">
+							{navState.level === "clusters" && (
+								<>
+									<SelectItem value="CLOUD_ACCOUNT_ID">
+										Cloud Account ID
+									</SelectItem>
+									<SelectItem value="CLUSTER_NAME">
+										Cluster Name
+									</SelectItem>
+									<SelectItem value="REGION">
+										Region
+									</SelectItem>
+									<SelectItem value="CLOUD_PROVIDER">
+										Cloud Provider
+									</SelectItem>
+									<SelectItem value="NODE_COUNT">
+										Node Count
+									</SelectItem>
+								</>
+							)}
+							{navState.level === "nodes" && (
+								<>
+									<SelectItem value="INSTANCE_TYPE">
+										Instance Type
+									</SelectItem>
+									<SelectItem value="NODE_NAME">
+										Node Name
+									</SelectItem>
+									<SelectItem value="CLOUD_LOCAL_ID">
+										Cloud Instance ID
+									</SelectItem>
+									<SelectItem value="REGION">
+										Region
+									</SelectItem>
+									<SelectItem value="CLOUD_PROVIDER">
+										Cloud Provider
+									</SelectItem>
+									<SelectItem value="NODE_CORES">
+										CPU Cores
+									</SelectItem>
+									<SelectItem value="NODE_MEMORY">
+										Memory
+									</SelectItem>
+									<SelectItem value="POD_COUNT">
+										Pod Count
+									</SelectItem>
+									<SelectItem value="CLOUD_ACCOUNT_ID">
+										Cloud Account ID
+									</SelectItem>
+									<SelectItem value="CLUSTER_NAME">
+										Cluster Name
+									</SelectItem>
+								</>
+							)}
+							{navState.level === "pods" && (
+								<>
+									<SelectItem value="NAMESPACE">
+										Namespace
+									</SelectItem>
+									<SelectItem value="WORKLOAD_TYPE">
+										Workload Type
+									</SelectItem>
+									<SelectItem value="POD_NAME">
+										Pod Name
+									</SelectItem>
+									<SelectItem value="KUBERNETES_POD_NAME">
+										K8s Pod Name
+									</SelectItem>
+									<SelectItem value="KUBERNETES_POD_ID">
+										K8s Pod ID
+									</SelectItem>
+									<SelectItem value="NODE_NAME">
+										Node Name
+									</SelectItem>
+									<SelectItem value="CLOUD_ACCOUNT_ID">
+										Cloud Account ID
+									</SelectItem>
+									<SelectItem value="CLUSTER_NAME">
+										Cluster Name
+									</SelectItem>
+								</>
+							)}
+						</SelectContent>
+					</Select>
+				</div>
+
+				<div className="relative">
+					<div className="bg-gray-800 rounded-lg p-4 shadow-2xl inline-block">
+						<svg
+							viewBox={viewBox}
+							className="block"
+							style={{
+								width: `${GRID_WIDTH}px`,
+								height: `${GRID_HEIGHT}px`,
+							}}
+						>
+							{/* Main grid - only show during idle or forward zoom-out */}
+							{(animationPhase === "idle" ||
+								animationPhase === "zooming-out") && (
+								<g
+									style={{
+										transform:
+											animationPhase === "zooming-out"
+												? `scale(${PARENT_ZOOM_SCALE})`
+												: "scale(1)",
+										opacity:
+											animationPhase === "zooming-out"
+												? 0
+												: 1,
+										transformOrigin:
+											animationPhase === "zooming-out" &&
+											zoomOrigin
+												? `${zoomOrigin.x}px ${zoomOrigin.y}px`
+												: persistentZoomOrigin // Keep using persistent zoom origin even in idle briefly
+												? `${persistentZoomOrigin.x}px ${persistentZoomOrigin.y}px`
+												: "0px 0px",
+										transition:
+											animationPhase === "zooming-out"
+												? "transform 0.5s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.5s ease-out"
+												: "none",
+									}}
+								>
+									{hexagons.map(({ hex, data }, index) => {
+										const hexId = `${hex.q},${hex.r},${hex.s}`;
+										return (
+											<AnimatedHexagon
+												key={`${navState.level}-${index}`}
+												hex={hex}
+												data={data as any}
+												size={hexSize}
+												renderContent={
+													getRenderFunction() as any
+												}
+												hoverContent={
+													getHoverFunction() as any
+												}
+												onClick={(item) =>
+													handleCellClick(item, hex)
+												}
+												color={getColor(data)}
+												spacing={SPACING}
+												isLoading={
+													loadingHexId === hexId
+												}
+												isAnimating={
+													animationPhase !== "idle"
+												}
+											/>
+										);
+									})}
+								</g>
+							)}
+
+							{/* Next grid (child) - forward animation */}
+							{animationPhase === "zooming-in" && (
+								<g
+									style={{
+										transform: `scale(${CHILD_ZOOM_SCALE})`,
+										opacity: 0,
+										transformOrigin: "0px 0px",
+										animation:
+											"childZoomIn 0.5s cubic-bezier(0.4, 0, 0.2, 1) forwards",
+									}}
+								>
+									{hexagons.map(({ hex, data }, index) => (
 										<AnimatedHexagon
-											key={`${navState.level}-${index}`}
+											key={`${navState.level}-new-${index}`}
 											hex={hex}
 											data={data as any}
 											size={hexSize}
@@ -866,229 +1047,251 @@ export default function K8sHierarchyGrid({ clusters }: K8sHierarchyGridProps) {
 											}
 											color={getColor(data)}
 											spacing={SPACING}
-											isLoading={loadingHexId === hexId}
+											isAnimating={true}
 										/>
-									);
-								})}
-							</g>
-						)}
+									))}
+								</g>
+							)}
 
-						{/* Next grid (child) - forward animation */}
-						{animationPhase === "zooming-in" && (
-							<g
-								style={{
-									transform: `scale(${CHILD_ZOOM_SCALE})`,
-									opacity: 0,
-									transformOrigin: "0px 0px",
-									animation:
-										"childZoomIn 0.5s cubic-bezier(0.4, 0, 0.2, 1) forwards",
-								}}
-							>
-								{hexagons.map(({ hex, data }, index) => (
-									<AnimatedHexagon
-										key={`${navState.level}-new-${index}`}
-										hex={hex}
-										data={data as any}
-										size={hexSize}
-										renderContent={
-											getRenderFunction() as any
-										}
-										hoverContent={getHoverFunction() as any}
-										onClick={(item) =>
-											handleCellClick(item, hex)
-										}
-										color={getColor(data)}
-										spacing={SPACING}
-									/>
-								))}
-							</g>
-						)}
+							{/* Current grid - reverse animation (child fading out) */}
+							{animationPhase === "reverse-zooming-out" && (
+								<g
+									style={{
+										transform: "scale(1)",
+										opacity: 1,
+										transformOrigin: "0px 0px",
+										animation:
+											"childZoomOutSimple 0.5s cubic-bezier(0.4, 0, 0.2, 1) forwards",
+									}}
+								>
+									{hexagons.map(({ hex, data }, index) => (
+										<AnimatedHexagon
+											key={`${navState.level}-reverse-${index}`}
+											hex={hex}
+											data={data as any}
+											size={hexSize}
+											renderContent={
+												getRenderFunction() as any
+											}
+											hoverContent={
+												getHoverFunction() as any
+											}
+											onClick={(item) =>
+												handleCellClick(item, hex)
+											}
+											color={getColor(data)}
+											spacing={SPACING}
+											isAnimating={true}
+										/>
+									))}
+								</g>
+							)}
 
-						{/* Current grid - reverse animation (child fading out) */}
-						{animationPhase === "reverse-zooming-out" && (
-							<g
-								style={{
-									transform: "scale(1)",
-									opacity: 1,
-									transformOrigin: "0px 0px",
-									animation:
-										"childZoomOutSimple 0.5s cubic-bezier(0.4, 0, 0.2, 1) forwards",
-								}}
-							>
-								{hexagons.map(({ hex, data }, index) => (
-									<AnimatedHexagon
-										key={`${navState.level}-reverse-${index}`}
-										hex={hex}
-										data={data as any}
-										size={hexSize}
-										renderContent={
-											getRenderFunction() as any
-										}
-										hoverContent={getHoverFunction() as any}
-										onClick={(item) =>
-											handleCellClick(item, hex)
-										}
-										color={getColor(data)}
-										spacing={SPACING}
-									/>
-								))}
-							</g>
-						)}
+							{/* Parent grid - reverse animation (zooming back in) */}
+							{animationPhase === "reverse-zooming-in" && (
+								<g
+									style={{
+										transformOrigin: zoomOrigin
+											? `${zoomOrigin.x}px ${zoomOrigin.y}px`
+											: "0px 0px",
+										animation:
+											"parentZoomIn 0.5s cubic-bezier(0.4, 0, 0.2, 1) both",
+									}}
+								>
+									{hexagons.map(({ hex, data }, index) => (
+										<AnimatedHexagon
+											key={`${navState.level}-parent-${index}`}
+											hex={hex}
+											data={data as any}
+											size={hexSize}
+											renderContent={
+												getRenderFunction() as any
+											}
+											hoverContent={
+												getHoverFunction() as any
+											}
+											onClick={(item) =>
+												handleCellClick(item, hex)
+											}
+											color={getColor(data)}
+											spacing={SPACING}
+											isAnimating={true}
+										/>
+									))}
+								</g>
+							)}
+						</svg>
 
-						{/* Parent grid - reverse animation (zooming back in) */}
-						{animationPhase === "reverse-zooming-in" && (
-							<g
-								style={{
-									transformOrigin: zoomOrigin
-										? `${zoomOrigin.x}px ${zoomOrigin.y}px`
-										: "0px 0px",
-									animation:
-										"parentZoomIn 0.5s cubic-bezier(0.4, 0, 0.2, 1) both",
-								}}
-							>
-								{hexagons.map(({ hex, data }, index) => (
-									<AnimatedHexagon
-										key={`${navState.level}-parent-${index}`}
-										hex={hex}
-										data={data as any}
-										size={hexSize}
-										renderContent={
-											getRenderFunction() as any
-										}
-										hoverContent={getHoverFunction() as any}
-										onClick={(item) =>
-											handleCellClick(item, hex)
-										}
-										color={getColor(data)}
-										spacing={SPACING}
-									/>
-								))}
-							</g>
-						)}
-					</svg>
+						<style jsx>{`
+							@keyframes childZoomIn {
+								from {
+									transform: scale(0.5);
+									opacity: 0;
+								}
+								to {
+									transform: scale(1);
+									opacity: 1;
+								}
+							}
 
-					<style jsx>{`
-						@keyframes childZoomIn {
-							from {
-								transform: scale(0.5);
-								opacity: 0;
+							@keyframes childZoomOutSimple {
+								from {
+									transform: scale(1);
+									opacity: 1;
+								}
+								to {
+									transform: scale(0.5);
+									opacity: 0;
+								}
 							}
-							to {
-								transform: scale(1);
-								opacity: 1;
-							}
-						}
 
-						@keyframes childZoomOutSimple {
-							from {
-								transform: scale(1);
-								opacity: 1;
+							@keyframes parentZoomIn {
+								0% {
+									transform: scale(6);
+									opacity: 0;
+								}
+								99% {
+									transform: scale(1);
+									opacity: 1;
+								}
+								100% {
+									transform: scale(1);
+									opacity: 1;
+								}
 							}
-							to {
-								transform: scale(0.5);
-								opacity: 0;
-							}
-						}
 
-						@keyframes parentZoomIn {
-							0% {
-								transform: scale(6);
-								opacity: 0;
+							@keyframes fastPulse {
+								0%,
+								100% {
+									opacity: 0.8;
+								}
+								50% {
+									opacity: 0.5;
+								}
 							}
-							99% {
-								transform: scale(1);
-								opacity: 1;
-							}
-							100% {
-								transform: scale(1);
-								opacity: 1;
-							}
-						}
+						`}</style>
+					</div>
 
-						@keyframes fastPulse {
-							0%,
-							100% {
-								opacity: 0.8;
-							}
-							50% {
-								opacity: 0.5;
-							}
-						}
-					`}</style>
-				</div>
+					{/* Dynamic legend based on actual data */}
+					<div className="mt-4 flex flex-wrap gap-3 text-white text-sm max-w-[600px]">
+						{navState.level === "clusters" &&
+							(() => {
+								// Group clusters by selected field and count
+								const groupField = colorGrouping.clusters;
+								const groups = clusters.reduce(
+									(acc, cluster) => {
+										const value = String(
+											cluster[groupField]
+										);
+										acc[value] = (acc[value] || 0) + 1;
+										return acc;
+									},
+									{} as Record<string, number>
+								);
 
-				{/* Status legend */}
-				<div className="mt-4 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 text-white text-sm max-w-[600px]">
-					{navState.level === "clusters" && (
-						<>
-							{Object.entries(accountColorMap).map(([accountId, color]) => (
-								<div key={accountId} className="flex items-center gap-2 min-w-0" title={accountId}>
+								return Object.entries(groups).map(
+									([value, count]) => (
+										<div
+											key={value}
+											className="flex items-center gap-2"
+											title={value}
+										>
+											<div
+												className="w-3 h-3 rounded"
+												style={{
+													backgroundColor:
+														generateColorFromId(
+															value
+														),
+												}}
+											/>
+											<span className="text-xs">
+												{value.length > 20
+													? value.substring(0, 17) +
+													  "..."
+													: value}{" "}
+												({count})
+											</span>
+										</div>
+									)
+								);
+							})()}
+
+						{navState.level === "nodes" &&
+							navState.nodes &&
+							(() => {
+								// Group nodes by selected field and count
+								const groupField = colorGrouping.nodes;
+								const groups = navState.nodes.reduce(
+									(acc, node) => {
+										const value = String(node[groupField]);
+										acc[value] = (acc[value] || 0) + 1;
+										return acc;
+									},
+									{} as Record<string, number>
+								);
+
+								// Sort by count descending and take top types
+								const sortedGroups = Object.entries(groups)
+									.sort(([, a], [, b]) => b - a)
+									.slice(0, 6); // Show top 6 groups
+
+								return sortedGroups.map(([value, count]) => (
 									<div
-										className="w-3 h-3 rounded flex-shrink-0"
-										style={{ backgroundColor: color }}
-									/>
-									<span className="text-xs truncate">{accountId}</span>
-								</div>
-							))}
-						</>
-					)}
-					{navState.level === "nodes" && (
-						<>
-							<div className="flex items-center gap-2">
-								<div
-									className="w-3 h-3 rounded flex-shrink-0"
-									style={{ backgroundColor: "#10B981" }}
-								/>
-								<span className="text-xs">High Memory (16GB+)</span>
-							</div>
-							<div className="flex items-center gap-2">
-								<div
-									className="w-3 h-3 rounded flex-shrink-0"
-									style={{ backgroundColor: "#3B82F6" }}
-								/>
-								<span className="text-xs">Medium Memory (8-15GB)</span>
-							</div>
-							<div className="flex items-center gap-2">
-								<div
-									className="w-3 h-3 rounded flex-shrink-0"
-									style={{ backgroundColor: "#F59E0B" }}
-								/>
-								<span className="text-xs">Low Memory (&lt;8GB)</span>
-							</div>
-						</>
-					)}
-					{navState.level === "pods" && (
-						<>
-							<div className="flex items-center gap-2">
-								<div
-									className="w-3 h-3 rounded flex-shrink-0"
-									style={{ backgroundColor: "#10B981" }}
-								/>
-								<span className="text-xs">Deployment</span>
-							</div>
-							<div className="flex items-center gap-2">
-								<div
-									className="w-3 h-3 rounded flex-shrink-0"
-									style={{ backgroundColor: "#3B82F6" }}
-								/>
-								<span className="text-xs">StatefulSet</span>
-							</div>
-							<div className="flex items-center gap-2">
-								<div
-									className="w-3 h-3 rounded flex-shrink-0"
-									style={{ backgroundColor: "#8B5CF6" }}
-								/>
-								<span className="text-xs">DaemonSet</span>
-							</div>
-							<div className="flex items-center gap-2">
-								<div
-									className="w-3 h-3 rounded flex-shrink-0"
-									style={{ backgroundColor: "#F59E0B" }}
-								/>
-								<span className="text-xs">Job</span>
-							</div>
-						</>
-					)}
+										key={value}
+										className="flex items-center gap-2"
+									>
+										<div
+											className="w-3 h-3 rounded"
+											style={{
+												backgroundColor:
+													generateColorFromId(value),
+											}}
+										/>
+										<span className="text-xs">
+											{value} ({count})
+										</span>
+									</div>
+								));
+							})()}
+
+						{navState.level === "pods" &&
+							navState.pods &&
+							(() => {
+								// Group pods by selected field and count
+								const groupField = colorGrouping.pods;
+								const groups = navState.pods.reduce(
+									(acc, pod) => {
+										const value = String(pod[groupField]);
+										acc[value] = (acc[value] || 0) + 1;
+										return acc;
+									},
+									{} as Record<string, number>
+								);
+
+								return Object.entries(groups).map(
+									([value, count]) => (
+										<div
+											key={value}
+											className="flex items-center gap-2"
+										>
+											<div
+												className="w-3 h-3 rounded"
+												style={{
+													backgroundColor:
+														generateColorFromId(
+															value
+														),
+												}}
+											/>
+											<span className="text-xs">
+												{value} ({count})
+											</span>
+										</div>
+									)
+								);
+							})()}
+					</div>
 				</div>
 			</div>
 		</div>
