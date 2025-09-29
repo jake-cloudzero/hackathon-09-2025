@@ -47,7 +47,7 @@ export default function Index() {
 	return (
 		<div className="">
 			<div className="max-w-[1200px] mx-auto p-8">
-				<div className="bg-white border-border">
+				<div className="bg-white border border-border">
 					<Table>
 						<TableHeader>
 							<TableRow>
